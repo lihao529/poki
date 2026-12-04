@@ -201,7 +201,7 @@ actor LocalModelEngine {
         lines.append("data: [DONE]\n\n")
         return ProviderHTTPResponse(
             statusCode: 200,
-            headers: [(key: "content-type", value: "text/event-stream"), (key: "cache-control", value: "no-store")],
+            headers: ["content-type": "text/event-stream", "cache-control": "no-store"],
             body: AsyncThrowingStream { continuation in
                 for line in lines {
                     if let data = line.data(using: .utf8) { continuation.yield(data) }
@@ -251,7 +251,7 @@ private extension ProviderHTTPResponse {
         let data = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data()
         return ProviderHTTPResponse(
             statusCode: status,
-            headers: [(key: "content-type", value: "application/json")],
+            headers: ["content-type": "application/json"],
             body: AsyncThrowingStream { continuation in
                 continuation.yield(data)
                 continuation.finish()
