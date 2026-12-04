@@ -92,8 +92,7 @@ actor LocalModelEngine {
             return .failure(400, "The local model got no message to answer.")
         }
 
-        let model: ModelContainer
-        do { model = try await load() } catch EngineError.noModel {
+        guard let model = try? await load() else {
             return .failure(503, "No model on this iPhone. Download one in Settings › Models › Local, then try again.")
         }
 
