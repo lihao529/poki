@@ -179,7 +179,7 @@ actor LocalModelEngine {
             let payload: [String: Any] = [
                 "id": id, "object": "chat.completion.chunk", "created": created,
                 "model": LocalModelAddress.modelID,
-                "choices": [["index": 0, "delta": delta, "finish_reason": finish ?? NSNull()]],
+                "choices": [["index": 0, "delta": delta, "finish_reason": (finish as Any?) ?? NSNull()]],
             ]
             guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
             lines.append("data: " + String(decoding: data, as: UTF8.self) + "\n\n")
@@ -249,13 +249,6 @@ private extension ProviderHTTPResponse {
     static func failure(_ status: Int, _ message: String) -> ProviderHTTPResponse {
         let payload: [String: Any] = ["error": ["message": message, "type": "local_model", "code": status]]
         let data = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data()
-        return ProviderHTTPResponse(
-            statusCode: status,
-            headers: ["content-type": "application/json"],
-            body: AsyncThrowingStream { continuation in
-                continuation.yield(data)
-                continuation.finish()
-            }
-        )
+        return ProviderHTTPResponse(statusCode: status, headers: ["content-type": "application/json"], body: data)
     }
 }
