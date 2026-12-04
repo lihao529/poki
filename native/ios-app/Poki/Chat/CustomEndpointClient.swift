@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 import PiSwiftAI
 
 /// pi's HTTP client for a custom OpenAI-compatible address, with two additions.
@@ -56,7 +56,7 @@ final class CustomEndpointClient: ProviderHTTPClient, @unchecked Sendable {
     /// The conversation that owns requests made by this HTTP client. Never take this from global chat state.
     private let conversationSessionID: String?
 
-    init(inner: any ProviderHTTPClient = DefaultProviderHTTPClient(), primary: String? = nil,
+    init(inner: any ProviderHTTPClient = LocalModelRouter(), primary: String? = nil,
          backups: [String] = [], conversationSessionID: String? = nil) {
         self.inner = inner
         self.primary = primary.map(ModelCatalog.normalizedAddress)
