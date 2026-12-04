@@ -1,17 +1,7 @@
 # 自建 Poki unsigned IPA（external 版，无内置隧道，适合免费 Apple ID 签名）
 #
-# 用法：
-#   1. fork https://github.com/JosssphZhou/poki
-#   2. 把本文件放到 .github/workflows/ 下，推到自己的分支
-#   3. Actions → "Build unsigned Poki IPA" → Run workflow
-#   4. 下载 artifact：out/（含 Poki-external-unsigned.ipa、Poki-signing.zip、SHA256SUMS）
-#   5. Windows 上用 Poki Setup → Install from an IPA File，选 IPA（signing.zip 放在旁边）
-#
-# 说明：
-#   - 官方 CI 的 build-ipa action 强制 iOS SDK >= 27.1（为 iPhone Duo 不黑边）。普通 iPhone
-#     不需要，这里直接用 xcodebuild，不设该 gate。
-#   - runner 用 macos-latest；如果它的 Xcode 版本不够，GitHub 报错时换 macos-15 / macos-26 试。
-#   - 公开仓库的 macOS runner 分钟免费；私有仓库按 10 倍系数消耗额度。
+# 用法：fork 仓库 → 把本文件放到 .github/workflows/ → Actions 里 Run workflow
+#      → 下载 artifact：out/（Poki-external-unsigned.ipa、Poki-signing.zip、SHA256SUMS）
 
 name: Build unsigned Poki IPA
 
@@ -23,17 +13,30 @@ on:
 jobs:
   ipa:
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
-      - name: Use the newest Xcode
+      - name: Use the newest Xcode (and make sure Metal compiles)
         run: |
           set -euo pipefail
-          XCODE="$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
+          has_metal() {
+            local said
+            said="$(xcrun metal --version 2>&1 || true)"
+            case "$said" in
+              *"missing Metal Toolchain"*|*"unable to find utility"*) return 1 ;;
+            esac
+            return 0
+          }
+          XCODE="$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)"
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+          if ! has_metal; then
+            echo "$XCODE has no Metal Toolchain: downloading it"
+            xcodebuild -downloadComponent MetalToolchain || true
+          fi
+          has_metal || echo "::warning::No Metal toolchain; MLX kernels may not link."
 
       - name: PokiLauncher (Rust static library for the phone)
         run: |
@@ -50,6 +53,7 @@ jobs:
           set -euo pipefail
           rustup target add aarch64-apple-ios || true
           native/codex-voice/build.sh build aarch64-apple-ios
+          ls -la build/codex-voice/aarch64-apple-ios/target/aarch64-apple-ios/release/libpoki_codex_voice.a
 
       - name: Assets and Xcode project (external edition)
         run: |
@@ -57,19 +61,21 @@ jobs:
           native/ios-app/scripts/make-assets.sh
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate --spec native/ios-app/project-external.yml
+          ls -d native/ios-app/*.xcodeproj
 
       - name: Build and package (unsigned)
         run: |
           set -euo pipefail
+          mkdir -p build out
           VERSION="$(tr -d ' \n' < native/ios-app/VERSION)"
           BUILD="$GITHUB_RUN_NUMBER"
-          mkdir -p out
           xcodebuild build \
             -project native/ios-app/PokiExternal.xcodeproj -scheme Poki -configuration Release \
             -destination generic/platform=iOS -derivedDataPath build/app-external \
             CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO ARCHS=arm64 \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
-            2>&1 | tee build/app-external.log
+            POKI_SIRI_TOOLS_FLAG="" \
+            2>&1 | tee build/app-external.log | grep --line-buffered -E "error:|BUILD (SUCCEEDED|FAILED)|\*\* |^Ld "
           test -d build/app-external/Build/Products/Release-iphoneos/Poki.app
           native/ios-app/scripts/package-app.sh \
             "build/app-external/Build/Products/Release-iphoneos/Poki.app" \
@@ -81,7 +87,15 @@ jobs:
           (cd out && shasum -a 256 *.ipa | tee SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Poki-external-ipa
           path: out/
-          if-no-files-found: error
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build/app-external.log
+          if-no-files-found: warn
